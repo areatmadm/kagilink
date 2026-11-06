@@ -14,6 +14,5 @@ sh apps/apple/KagiLinkReceiverSpike/build-and-run.sh --run --stdout /tmp/mac-rx.
 
 The app is ad-hoc signed for local use (no certificate, account or device identifier), and started through `open` so macOS asks
 for Bluetooth permission for the app itself (one-time user click). The 6-digit code is shown in the window only; it is never
-written to the log. Received plaintext is never logged (length only). The failure budget shown is derived by this driver (attempts
-that sent M3 and did not finish) because the C ABI has no counter query; the core remains authoritative (`code()` stops working
-once it is destroyed).
+written to the log. Received plaintext is never logged (length only). The failure budget shown comes from the core (`kl_receiver_failures`, ABI v3, D030: failed attempts plus an open attempt that already sent M3);
+the core stays authoritative (`code()` stops working once the code is destroyed).

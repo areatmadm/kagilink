@@ -12,7 +12,6 @@ let klServiceUUID = CBUUID(string: "3685355e-2903-4e85-bdd6-474ada0838c1")
 let klRxUUID = CBUUID(string: "316da2a3-cfc7-4bbf-a736-58c4e7d8d5cf")
 let klTxUUID = CBUUID(string: "7c69e9b3-c395-4fc0-87b2-b564d7b8b29e")
 let tagAlphabet = Set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
-let maxFailures = 3
 let firstChunkWait: TimeInterval = 10
 let messageComplete: TimeInterval = 5
 
@@ -77,7 +76,6 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private var central: CBCentralManager!
     private var receiver: Receiver?
-    private var derivedFailures = 0
     private var phase: Phase = .idle
     private var adverts: [UUID: Advertiser] = [:]
     private var extraListens = 0
@@ -122,7 +120,6 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
         do {
             try KagiLink.requireMatchingABI()
             receiver = try Receiver(deviceID: Array("mac-receiver".utf8), claims: Array("macos-spike-claim".utf8))
-            derivedFailures = 0
             refreshCode()
             say("Code created: \(utcStamp())")
             say("Enter the code shown in the window on the phone, press start, note the KL-XXXX tag.")
@@ -375,11 +372,16 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     // MARK: outcome
 
+    private func budgetLine() -> String {
+        guard let r = receiver, let b = try? r.failures() else { return "Failure budget used: unknown (core refused the query)" }
+        return "Failure budget used: \(b.used)/\(b.max) (from the core, kl_receiver_failures)"
+    }
+
     private func succeed(received: Int) {
         guard !ended else { return }
         ended = true
         cleanup()
-        say("Failure budget used: \(derivedFailures)/\(maxFailures) (derived by this driver: the C ABI has no counter query)")
+        say(budgetLine())
         say("Transfer OK: \(received) bytes received in \(fragments) fragments")
         finishAttempt(ok: true)
     }
@@ -388,8 +390,7 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard !ended else { return }
         ended = true
         cleanup()
-        if m3Sent && !channelObtained { derivedFailures += 1 }
-        say("Failure budget used: \(derivedFailures)/\(maxFailures) (derived by this driver: counts attempts that sent M3 and did not finish; the C ABI has no counter query)")
+        say(budgetLine())
         say("Attempt failed: \(e.text)")
         finishAttempt(ok: false)
     }
@@ -405,7 +406,7 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
         channel = nil; reassembler = nil
         let active = refreshCode()
         if ok { status = "transfer OK (synthetic)"; codeText = "—"; return }
-        if !active || derivedFailures >= maxFailures {
+        if !active {
             say("The code is no longer active (expired, used up or consumed). core code() active=\(active)")
             codeText = "—"; codeActive = false; status = "code no longer active"
             return

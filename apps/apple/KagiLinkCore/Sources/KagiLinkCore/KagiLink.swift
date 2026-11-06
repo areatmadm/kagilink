@@ -87,6 +87,14 @@ public final class Receiver {
         return secret
     }
 
+    /// Read-only failure budget (D030): failed attempts so far plus one if an attempt that already sent M3
+    /// is still open (D026). Also valid after expiry, success or exhaustion; never changes state.
+    public func failures() throws -> (used: Int, max: Int) {
+        let (st, used, max) = Native.receiverFailures(try live())
+        try check(st)
+        return (Int(used), Int(max))
+    }
+
     public func beginAttempt() throws -> [UInt8] {
         let (st, m1) = Native.receiverBeginAttempt(try live())
         try check(st)
