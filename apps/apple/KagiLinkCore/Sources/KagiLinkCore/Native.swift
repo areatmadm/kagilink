@@ -134,6 +134,13 @@ enum Native {
         return (.ok, secret)
     }
 
+    static func receiverFailures(_ r: OpaquePointer) -> (KLStatus, used: UInt8, max: UInt8) {
+        var used: UInt8 = 0
+        var max: UInt8 = 0
+        let st = kl_receiver_failures(r, &used, &max)
+        return (KLStatus(rawValue: s32(st)), used, max)
+    }
+
     static func receiverBeginAttempt(_ r: OpaquePointer) -> (KLStatus, [UInt8]) {
         withGrowingOutput { out, len in s32(kl_receiver_begin_attempt(r, out, &len)) }
     }
