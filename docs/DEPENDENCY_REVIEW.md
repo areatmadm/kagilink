@@ -157,3 +157,19 @@ independent audit. The Ristretto255 suite is described by the draft but is not i
 RECOMMENDED list (X25519 and P-256 are), which is a residual standards-position
 caveat. Two lines differ in the upstream crate: its lib.rs says draft-18 while the code
 and tests cite draft-21; reproduced vectors match -21.
+
+### curve25519-dalek 5.0.0 -> 5.1.0 (RUSTSEC-2026-0620) — 2026-12-23
+
+`cargo audit` started failing on RUSTSEC-2026-0620 (issued 2026-11-29, "Scalar Multiplication Arithmetic
+Bug in AVX-512 Backend", curve25519-dalek 1.1.0-5.0.0 on x86_64, patched in >=5.1.0; read on rustsec.org).
+The crate is a transitive dependency through `pakery-crypto` =0.6.2 (Ristretto255).
+
+* Exposure: for 5.0.0 the advisory says the AVX-512 backend is used only when the build sets
+  `--cfg curve25519_dalek_backend="avx512"`, `target_feature=+avx512ifma,+avx512vl` or `-C target-cpu=native`
+  on an AVX-512 target. This repository sets none of these (no `.cargo/config`, no such RUSTFLAGS in CI or
+  scripts), so no build of ours is known to have used the affected backend. Not tested on AVX-512 hardware.
+* Change: lockfile-only update to 5.1.0 in `Cargo.lock` and `core/kagilink-core/fuzz/Cargo.lock`. No manifest,
+  API, protocol or pin change; `pakery-*` stays `=0.6.2`.
+* Evidence (Windows x86_64, cargo 1.92.0): `cargo audit` on both lockfiles reports no vulnerabilities,
+  `cargo deny check` ok, `cargo test --workspace --locked` all passing, including the CPace draft vectors
+  in `core/cpace-eval`.
