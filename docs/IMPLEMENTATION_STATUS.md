@@ -766,3 +766,120 @@ macOS app-bundle runs (not signed with a team certificate) say nothing about Dev
 | FFI tests: 0/3 initially, open attempt counted only after M3, 3/3 after budget spent, after success, NULL out pointers, NULL/stale/wrong-type/forged handles; unit test for expiry with a manual clock | passed locally (synthetic data) |
 
 Not done: Swift/macOS spike not switched to the getter yet; no Android or Apple rebuild was run for this change.
+
+### Phase 5 RDP input study tooling (2026-11-07)
+
+`tools/rdp-input-harness.ps1` (host) and `tools/rdp-test-vm-evidence.ps1` (in the test VM) exist and are described in
+docs/PHASE5_RDP_INPUT_FEASIBILITY.md section 7. Verified only by the PowerShell parser (0 errors, Windows PowerShell 5.1) and a
+compile of the embedded C# helper. NO runs were executed: mstsc was not started, no input was sent to any window, no
+password was handled. No RDP "supported" claim exists; D012 and D029 (proposed) are unchanged.
+
+### Phase 5 RDP harness: XAML credential prompt and `-Probe` (2026-11-07)
+
+Measured by read-only window enumeration on the owner's host (Windows 11): the mstsc credential prompt is a window of class
+`Credential Dialog Xaml Host` owned by `CredentialUIBroker`, not a `#32770` dialog of mstsc. `tools/rdp-input-harness.ps1` now
+detects that window (class + process name + UIA only, no localized text), keeps the `#32770` path as fallback, still requires
+foreground and a focused UIA password edit, closes the prompt before mstsc and never kills the broker. New read-only `-Probe`
+switch prints the detection result and a UIA property dump (no Edit names or values). Verified only by the PowerShell parser
+(0 errors); the embedded C# helper is unchanged. NO runs were executed: mstsc and the harness were not started, no input was
+sent. Open uncertainty: whether UIA exposes IsPassword and keyboard focus on the XAML password field; the `-Probe` run answers it.
+
+## Addendum 2026-11-07: Phase 5 first measurements (test VM)
+
+Isolated Hyper-V test VM built with `tools/New-RdpTestVm.ps1` and its isolation verified (see PHASE5 section 8). The harness `-Probe` showed
+that the Windows 11 RDP credential prompt (`CredentialUIBroker`, XAML host) exposes no UI Automation elements, so target verification is
+impossible and the harness fails closed. No input run was executed. RDP and CredUI input stays unsupported (D029 proposed, awaiting
+the owner's explicit adoption). Real-secret transfer stays disabled (D012).
+
+## Addendum 2026-11-07: own-window input sink (D031)
+
+Built and tested on Windows (host tests only): `areatm-own-window-input` crate, `SecretSink` hook in the receiver session driver
+(`run_attempt_with_sink`; `run_attempt` unchanged for existing callers), CLI flag `--own-window [--show-text]` on `fake-session` and
+`ble-receive`. Executed: cargo clippy -D warnings clean; unit tests for value validation; session tests (sink gets the secret once and
+RESULT is sent; refusing sink fails closed with no RESULT; sink never called on wrong-code, tampered M4/SECRET or dropped attempts);
+a run of `fake-session --own-window` with nobody clicking printed "NOT typed (the test window was not active)" and failed closed.
+NOT yet executed: the positive path (window active, text typed and read back) through this new code and any run with the real phone;
+the earlier `input-probe` run proved the same SendInput mechanism for an own window only. Real-secret transfer stays disabled (D012).
+
+### Android risk acknowledgement screen (D023), Android spike — 2026-11-07
+
+Implements docs/RISK_ACK_SCREEN_SPEC.md in the Android peripheral spike (`apps/android/peripheral`, synthetic data only, D012 unchanged,
+no FFI change). The notice text is a DRAFT and is not legally reviewed; nothing here claims legal sufficiency.
+
+| Item | Status |
+|---|---|
+| Decision function `RiskAck.needsNotice`, record format `KLRA1;version;receiverHash\|-;epoch` (decode is strict, corrupt = no record), `NoticeTexts.load` (any missing/blank text = not loaded), `AckGate` state machine (`apps/android/riskack/src`, pure Kotlin) | implemented |
+| Unit tests `apps/android/riskack/test/RiskAckTests.kt`: first use, same version+receiver, changed receiver, bumped/older version, corrupt record, unknown identity, 10 bad record encodings, every missing/blank/throwing text, gate (unchecked start, check/uncheck, continue only when enabled, reset leaves no acknowledged state, unloaded texts block transfers) | 73 checks, 0 failures on a HOST JVM (mock: not the device). Device run (`run-tests.sh device`): see below |
+| UI: notice shown before the code-entry/Start form, checkbox starts unchecked, Continue disabled until checked, full notice one tap away and scrollable, back and backgrounding and end of a transfer clear the acknowledgement, Start refuses without acknowledgement, unavailable text blocks the form | implemented; the TEST_START debug hook (debug builds only) bypasses the screen and logs `risk notice bypassed by the test hook` — documented exception for synthetic-data harness runs, absent from release builds |
+| Receiver identity: none exists yet, so `currentReceiverHash` is always null and the notice is shown before EVERY transfer; the stored record keeps version, a null receiver hash and a timestamp only (no personal data, codes, secrets or telemetry) | by design (spec rule 2) |
+| Text source: `res/values/risk_notice.xml` and `res/values-ko/risk_notice.xml` GENERATED from docs/RISK_NOTICE.md by `tools/check-risk-notice-strings.py` (write mode); the same script (check mode, CI job `risk-notice-strings`) verifies equality, the draft marker, the forbidden-wording rule (PC never "safe"/"verified safe"/"secure PC"/"안전함"/"검증됨" outside the verbatim, negated quotes in notice items) and the version/hash lock `risk_notice_version` | passed locally; CI result is on the PR |
+| Real-device UI test `apps/android/peripheral/ui-test-risk-ack.sh` (adb + uiautomator: unchecked start, disabled continue, enable/disable by checkbox, full notice, back clears, backgrounding clears, form hidden before acknowledgement) and `run-tests.sh device` | NOT RUN at the time of writing: the test phone was not connected to this Mac. Update this row with the result once run |
+| Release build contains no fault/test hook code (`check-no-faults-in-release.sh`) | passed locally |
+
+## Addendum 2026-11-07: risk acknowledgement screen (D023), iOS/iPadOS session
+
+Implements `docs/RISK_ACK_SCREEN_SPEC.md` as a shared package `apps/apple/KagiLinkRiskAck` (pure Swift/SwiftUI, no Rust or UIKit
+dependency, iOS 18 / macOS 14) so the macOS session can reuse the same decision logic, text resource and view. Wired into the
+KL-V1 peripheral spike (`KagiLinkPeripheralSpike`): the screen appears before the code entry/Start step, before EVERY transfer (no stable
+receiver identity exists yet, so `needsNotice` always returns true for an unknown receiver); `consumeForTransfer()` makes an
+acknowledgement single use; the per-transfer approval is untouched. No FFI signature, protocol, certificate, account or store change.
+Text is the draft from `docs/RISK_NOTICE.md` (not legally reviewed), shown with a draft banner; `RiskNotice.version = 1`.
+
+| Check | Outcome |
+|---|---|
+| `swift test` on the package (macOS host, mock storage/source) | PASS, 31 tests, 0 failures, 0 skipped: `needsNotice` (first use, same, changed receiver, bumped/older version, corrupt record, unknown identity), gate state machine (unchecked start, button enable/disable, single-use, back/reset, save failure, unreadable/corrupt storage, missing text), record fields (version, receiver hash, timestamp only), ko/en text equal to `docs/RISK_NOTICE.md`, forbidden-wording scan |
+| Package build for iOS Simulator SDK | PASS (compile only) |
+| Spike app compile for iOS 18 arm64 (device SDK, unsigned) with the package sources | PASS (compile only) |
+| UI tests | NOT RUN as XCUITest: no UI-test target exists. Button enablement is tested at view-model level (`canContinue`, bound to `.disabled`); the view itself is untested |
+| Rendering, VoiceOver, largest text, small screens, dark mode, Reduce Transparency | NOT RUN, no device or simulator run of the new screen |
+| Real iPhone run of the new screen | NOT RUN |
+
+Limits: the stored record is local `UserDefaults` (version, receiver hash when known, timestamp); no secrets, personal data or telemetry. A
+claimed receiver identity is not wired anywhere yet, so the skip path (same version and stable receiver) is exercised only by unit tests.
+The full notice contains the words "안전함"/"검증됨"/"safe"/"verified" only inside item 4, which says a device result is NOT such a
+guarantee; the test allows that item alone. No legal sufficiency is claimed.
+
+### D031 real-phone result, 2026-11-07 (iPhone 15 Pro normal build, Windows PC, synthetic value)
+
+`ble-receive --own-window --seconds 25 --choose 1` (one phone in range, `--choose` used only for this home test so the focus stays on the
+test window): handshake and transfer succeeded, "33 characters typed and read back from our own box", "Transfer OK: 33 bytes received".
+Earlier same-day attempts were refused safely ("NOT typed", failure budget 0/3, no RESULT) because the test window was behind other
+windows or lost focus when the row was typed in the terminal; fixes: window kept topmost without activation, taskbar flash plus an
+on-window prompt, and a 20 s wait for the user's click. Lessons: the user must click the box; typing in another window takes the foreground
+away. Not tested: Android sender, other PCs, other targets (unsupported, Phase 5). Real-secret transfer stays disabled (D012).
+
+### D031 second PC result, 2026-11-09 (academy Windows PC, iPhone normal build, synthetic value)
+
+Reported by the academy Windows session on main `ae8bf00` (release build, normal user, owner typed YES and drove the phone): `check` printed
+TPM state (claim) `Present { attestation: Produced }`, Secure Boot enabled (registry claim, shown only), not elevated, decision PROCEED.
+`ble-receive --own-window --seconds 25 --choose 1`: tag KL-R2JZ (signal Weak), "33 characters typed and read back from our own box",
+failure budget 0/3, "Transfer OK: 33 bytes received in 1 fragments". Second PC and second Bluetooth adapter, same result as the lead PC
+run. Still untested: Android sender, a TPM-less PC (RAM-only path on real hardware), other targets (unsupported, Phase 5). D012 unchanged.
+
+## Addendum 2026-11-09: typing-token design opened (D032)
+
+Documents only: docs/HID_TYPIST_DESIGN.md, docs/HID_TYPIST_COMPANY_BRIEF.md (both DRAFT), D032, one scope bullet in AGENTS.md. Evidence base: a low-effort web
+survey (YubiKey 5 static-password behaviour, existing open-source password typers, candidate MCUs). It was search-based; chip data sheets and prices were not
+verified. Nothing was built or tested; MCU verification (seven checks) is the next gate. RDP/CredUI input stays unsupported (D029 proposed). D012 unchanged.
+
+## Addendum 2026-11-09: typing token, approaches considered
+
+Added section 8 "approaches considered" to docs/HID_TYPIST_DESIGN.md (YubiKey static password, Android and iPhone Bluetooth keyboard, passkey hybrid, own RDP client, credential provider, web page, car digital keys). Documents only, search-based evidence plus the iPhone measurement already recorded. No decision, nothing built. D012 unchanged.
+
+## Addendum 2026-11-09: iPhone HID service experiment (D032)
+
+Measured by the macOS session on an iPhone 15 Pro with a throwaway test app: Core Bluetooth rejects the HID service UUID 0x1812 (`didAdd` error `uuidNotAllowed`, code 8); a custom-UUID control service works. One measurement on one OS version; MFi
+and other versions unverified; advertising packet contents not checked. Phone-as-keyboard is therefore not available on iPhone. Details in docs/HID_TYPIST_DESIGN.md section 3.3. Nothing built. D012 unchanged.
+
+## Addendum 2026-11-09: own RDP client dependency review (draft, no decision)
+
+docs/RDP_CLIENT_DEPENDENCY_REVIEW.md records a search-based first pass on IronRDP and FreeRDP (license, NLA, Unicode keyboard events,
+advisories). Many items are UNVERIFIED and must be checked on official sources before any selection. Nothing selected or built; D012 and D029 unchanged.
+
+## Addendum 2026-11-09: RDP credential prompt re-examined on the academy PC (D033)
+
+Read-only probe by the academy Windows session (no clicks, keys or input; nothing closed): the client was mstsc.exe; the prompt was the foreground window of class "Credential Dialog Xaml Host"
+owned by CredentialUIBroker.exe; UI Automation returned zero descendant elements, so no edit control, button or IsPassword value is observable (same result as the 2026-11-07 test VM).
+Consequence: the harness precondition "a password edit is focused" cannot be checked on this prompt, so no input is sent by the harness. A local-only input check (synthetic letters, no Enter,
+masked-field dot count by screenshot) was requested from the academy session; it is NOT recorded here because no result has been received. Server-side logon evidence was not collected and no
+login attempt was made. The proposed -AllowedNetwork harness change was discarded unpushed. D033 records the owner's decision to keep researching; D012 unchanged.

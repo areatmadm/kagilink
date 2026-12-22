@@ -582,3 +582,52 @@ expiry/success/exhaustion (final count), and uses the existing handle registry a
 By the existing ABI rule (any added function bumps the version, as in D027) `KL_ABI_VERSION` is now 3; the C header, C++ wrapper
 (`Receiver::failures`) and the Android spike `EXPECTED_ABI` were updated, Swift reads the header constant. No wire-format, policy or
 scope change.
+
+## D031 — Own-window input sink for the Windows receiver, 2026-11-07
+
+Owner request: show that pressing Send on the phone makes the PC react in an input box (instead of more RDP work). Implements the
+D029 position (2) ONLY for the receiver's own window; D029 itself is still not adopted, and nothing else in it changes. New crate
+`areatm-own-window-input` (all `unsafe` isolated there; the receiver library keeps `forbid(unsafe_code)`): the receiver passes the
+received SYNTHETIC value to a `SecretSink` before sealing RESULT. The own-window sink types it with `SendInput` (Unicode) into a window
+the program created, ONLY while that window is foreground and holds focus (otherwise nothing is typed), then reads its own edit box back
+to prove delivery. Refusals fail closed: no RESULT is sent (`SessionError::DeliveryRefused`), the sink is not called for any failed
+or tampered attempt. Values must be UTF-8 text of at most 128 characters without control characters. The box is masked unless
+`--show-text` is given. Honest limits: the box is ordinary window memory (cleared and destroyed, not erased); input-capable malware on the
+PC sees it; this says nothing about other windows, RDP or CredUI (unsupported, Phase 5). D012 (real-secret transfer disabled) is unchanged:
+only synthetic values are used. CLI: `fake-session|ble-receive --own-window [--show-text]`. No wire-format, policy or scope change.
+
+## D032 — Optional RAM-only typing token (USB HID), 2026-11-09 (owner-approved scope expansion, design only)
+
+Owner (2026-11-09): the original plan was a physical password-typing device; the owner approves adding it to scope despite the AGENTS.md line
+"hardware protects keys, not arbitrary password strings" and accepts that Bluetooth devices may be refused by a company security team
+(company policy always wins; if a company forbids it the device is not used there). Motivation: Phase 5 showed software input cannot reach the Windows 11
+RDP credential prompt (XAML host, no UI Automation elements, UIPI/secure desktop); a real USB keyboard is an ordinary input device.
+Decision: record the design in docs/HID_TYPIST_DESIGN.md and a plain-language reviewer brief in docs/HID_TYPIST_COMPANY_BRIEF.md (both DRAFT). The
+token is the logical receiver (same CPace/confirmation/TTL/failure rules), keeps the value in RAM only, types it on an explicit button press
+and zeroizes it; it never stores a secret and needs no PC software, drivers or admin rights. Differences from a YubiKey static-password slot
+(written at configuration time, stored in the key) are intentional. NOT decided and NOT built: how the one-time code is shown (design note
+section 3, owner decision needed), the chip (ESP32-S3 first candidate, unverified), firmware, case, cost. Required before any build: the seven-point MCU
+verification in the design note, recorded with evidence, then a new owner decision. IME/layout problems (Korean, Japanese kana/kanji, Chinese,
+layouts, Caps Lock) must be explained to the user in advance; no claim that the typed text equals the intended text. D029 clause (5) is
+unaffected: this is a physical input device, not a software workaround of secure-desktop or UIPI rules. D012 (real-secret transfer disabled) is unchanged.
+
+### D032 refinement 2026-11-09 (proposed, owner steering, nothing built)
+
+Owner direction: show a high-entropy one-time secret as a QR on a small token display (instead of six digits; the phone scans it and connects only to that token), keep the
+session open for a limited window after the scan: default 5 minutes, selectable steps, absolute firmware cap of 30 minutes, idle timeout, at most three values, per-value phone approval and
+token button. Details and open items: docs/HID_TYPIST_DESIGN.md sections 3 and 3.1. Not decided or changed: docs/PROTOCOL.md (a matching change needs its own approval),
+the exact numbers, the display part, the chip. Ideas taken from cross-device passkeys are only the QR hand-off and BLE proximity; accounts, cloud relays and long-term pairing are rejected
+(research 2026-11-09: that flow needs internet and Bluetooth on both devices). Phone-as-Bluetooth-keyboard is a separate optional experiment (Android API exists since Android 9; iOS and
+Windows sign-in behaviour unverified).
+
+## D033 — Keep researching RDP credential-prompt input, evidence first, 2026-11-09 (owner decision)
+
+Owner decision (stated in chat 2026-11-09, option 1): RDP login input stays an open Phase 5 research item. Background: the Windows 11 mstsc credential prompt
+("Credential Dialog Xaml Host", owned by CredentialUIBroker) exposes no UI Automation child elements, measured on the isolated test VM (2026-11-07) and again read-only on the
+academy PC against a real mstsc session (2026-11-09; zero descendants, no edit, no button, IsPassword not observable). This is not a reason to drop the project; it is the
+AGENTS.md rule "RDP input requires feasibility evidence first; unsupported or blocked input must fail".
+
+Policy: feasibility evidence is sought by means other than UIA, in lawful test environments only. Real-secret transfer stays disabled (D012) until evidence exists. Methods
+forbidden by AGENTS.md stay forbidden: UIPI/UAC bypass, secure-desktop access, privilege escalation, drivers, services, clipboard, security disabling. D029 is unchanged and still
+not adopted. D031 (own-window sink) and D032 (typing token, design only) are unchanged. The own-RDP-client approach is one candidate among several, not a priority
+(docs/RDP_CLIENT_DEPENDENCY_REVIEW.md).
