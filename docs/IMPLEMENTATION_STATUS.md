@@ -896,5 +896,5 @@ one run per scenario. The code was shown in the app window only; the phone tag w
 | tampered M4, same code, three tries (fault build) | `Core(ConfirmationFailed)` with 1/3, 2/3, 3/3, then `The code is no longer active`, core `code()` inactive | three sessions, each in mode tamperM4 with one bit of M4 flipped |
 
 The displayed values match the Windows receiver's record for the same scenarios. The third try started 60 s after code creation and ended as 3/3, not as
-expiry (observed once). Not run on the Mac receiver: the other fault modes, ATT MTU 23, two advertisers, background. The iPhone was restored to the normal
+expiry: observed once only, and behaviour at the 60 s TTL boundary is NOT separately verified (do not read this as a pass for the boundary). Not run on the Mac receiver: the other fault modes, ATT MTU 23, two advertisers, background. The iPhone was restored to the normal
 build afterwards (no FAULT lines in its log, no fault-mode strings in the built binary). Nothing here proves device integrity.
