@@ -883,3 +883,18 @@ owned by CredentialUIBroker.exe; UI Automation returned zero descendant elements
 Consequence: the harness precondition "a password edit is focused" cannot be checked on this prompt, so no input is sent by the harness. A local-only input check (synthetic letters, no Enter,
 masked-field dot count by screenshot) was requested from the academy session; it is NOT recorded here because no result has been received. Server-side logon evidence was not collected and no
 login attempt was made. The proposed -AllowedNetwork harness change was discarded unpushed. D033 records the owner's decision to keep researching; D012 unchanged.
+
+## Addendum 2026-12-24: macOS receiver spike re-run with the core failure budget (iPhone 15 Pro), reported by the macOS session
+
+Follow-up to the 2026-11-06 macOS receiver addendum. Since #74 the spike shows the failure budget read from the core (`kl_receiver_failures`, ABI v3,
+D030) instead of a count derived by the Swift driver. Re-run on real radio at main `3fe5274` (curve25519-dalek 5.1.0), synthetic data, D012 unchanged,
+one run per scenario. The code was shown in the app window only; the phone tag was typed by a harness acting for the user.
+
+| Scenario (iPhone 15 Pro) | Mac receiver output | Phone log |
+|---|---|---|
+| none (normal build) | `Failure budget used: 0/3 (from the core, kl_receiver_failures)`, `Transfer OK: 33 bytes received in 1 fragments` | M1, M3 and RESULT received; no FAULT lines |
+| tampered M4, same code, three tries (fault build) | `Core(ConfirmationFailed)` with 1/3, 2/3, 3/3, then `The code is no longer active`, core `code()` inactive | three sessions, each in mode tamperM4 with one bit of M4 flipped |
+
+The displayed values match the Windows receiver's record for the same scenarios. The third try started 60 s after code creation and ended as 3/3, not as
+expiry (observed once). Not run on the Mac receiver: the other fault modes, ATT MTU 23, two advertisers, background. The iPhone was restored to the normal
+build afterwards (no FAULT lines in its log, no fault-mode strings in the built binary). Nothing here proves device integrity.
