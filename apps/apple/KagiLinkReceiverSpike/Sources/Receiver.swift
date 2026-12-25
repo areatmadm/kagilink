@@ -80,6 +80,8 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var adverts: [UUID: Advertiser] = [:]
     private var extraListens = 0
     private var autoScan = false
+    /// A scan was asked for before Core Bluetooth reported its first state; start it once the radio is on.
+    private var scanWhenReady = false
     private var chooseFile: String?
     private var chooseTimer: Timer?
 
@@ -145,9 +147,17 @@ final class ReceiverSpike: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         say("bluetooth state=\(c.state.rawValue) authorization=\(CBCentralManager.authorization.rawValue)")
+        guard scanWhenReady, c.state != .unknown, c.state != .resetting else { return }
+        scanWhenReady = false
+        if phase == .idle { startScan() }
     }
 
     func startScan() {
+        if central.state == .unknown || central.state == .resetting {
+            // Not an answer yet: the first state arrives shortly after the manager is created.
+            scanWhenReady = true; status = "waiting for Bluetooth"
+            return
+        }
         guard central.state == .poweredOn else { say("Bluetooth is not powered on"); return }
         guard refreshCode() else { say("The code is no longer active (expired, used up or consumed)."); status = "code inactive"; return }
         adverts = [:]; rows = []; extraListens = 0
